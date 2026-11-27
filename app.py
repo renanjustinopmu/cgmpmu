@@ -9477,26 +9477,29 @@ def requisicoes():
         try:
             acao = request.form.get("acao")
             req_id = request.form.get("id")
-    
+
             if not acao or not req_id:
                 return "Ação ou ID inválido", 400
-    
+
             # ==========================================
             # EXCLUIR → SÓ ADMIN
             # ==========================================
             if acao == "excluir":
                 if session["perfil"] != "admin":
                     return "Acesso negado", 403
-    
-                cur.execute("DELETE FROM requisicoes WHERE id = %s", (req_id,))
+
+                cur.execute(
+                    "DELETE FROM requisicoes WHERE id = %s",
+                    (req_id,)
+                )
                 con.commit()
                 return "OK"
-    
+
             # ==========================================
             # ATUALIZAR CAMPOS
             # ==========================================
             if acao == "atualizar":
-    
+
                 status = request.form.get("status_analise")
                 tipo = request.form.get("tipo")
                 criterio = request.form.get("criterio")
@@ -9505,61 +9508,78 @@ def requisicoes():
                 num_nota = request.form.get("num_nota")
                 oficio = request.form.get("oficio")
                 monitoramento = request.form.get("monitoramento")
-                monitoramento_resposta = request.form.get("monitoramento_resposta")
+                monitoramento_resposta = request.form.get(
+                    "monitoramento_resposta"
+                )
                 observacoes = request.form.get("observacoes")
-                
+
                 if monitoramento == "undefined":
                     monitoramento = None
-                    
+
                 if nota == "undefined":
                     nota = None
-                
+
                 if session["perfil"] != "admin":
+
                     cur.execute(
-                        "SELECT servidor_id FROM requisicoes WHERE id=%s",
+                        """
+                        SELECT servidor_id
+                        FROM requisicoes
+                        WHERE id = %s
+                        """,
                         (req_id,)
                     )
+
                     dono = cur.fetchone()
-                
-                    if not dono or dono["servidor_id"] != session["user_id"]:
+
+                    if (
+                        not dono
+                        or dono["servidor_id"] != session["user_id"]
+                    ):
                         return "Acesso negado", 403
-                
+
                     # Pode alterar status + campos operacionais
-                    cur.execute("""
+                    cur.execute(
+                        """
                         UPDATE requisicoes
                         SET
                             status_analise = %s,
-                            num_nota = NULLIF(%s,''),
-                            oficio = NULLIF(%s,''),
-                            monitoramento = NULLIF(%s,''),
-                            monitoramento_resposta = NULLIF(%s,''),
-                            observacoes = NULLIF(%s,'')
+                            num_nota = NULLIF(%s, ''),
+                            oficio = NULLIF(%s, ''),
+                            monitoramento = NULLIF(%s, ''),
+                            monitoramento_resposta = NULLIF(%s, ''),
+                            observacoes = NULLIF(%s, '')
                         WHERE id = %s
-                    """, (
-                        status,
-                        num_nota,
-                        oficio,
-                        monitoramento,
-                        monitoramento_resposta,
-                        observacoes,
-                        req_id
-                    ))
-                    
+                        """,
+                        (
+                            status,
+                            num_nota,
+                            oficio,
+                            monitoramento,
+                            monitoramento_resposta,
+                            observacoes,
+                            req_id
+                        )
+                    )
+
                 else:
-                    cur.execute("""
+
+                    cur.execute(
+                        """
                         UPDATE requisicoes
                         SET
                             status_analise = NULLIF(%s, ''),
                             tipo = NULLIF(%s, ''),
                             criterio = NULLIF(%s, ''),
-                    
+
                             data_inicio = CASE
                                 WHEN NULLIF(%s, '') IS NOT NULL
                                      AND requisicoes.data_inicio IS NULL
-                                THEN (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+                                THEN (NOW() AT TIME ZONE
+                                      'America/Sao_Paulo')::date
                                 ELSE requisicoes.data_inicio
                             END,
-                    
+
                             servidor_id = NULLIF(%s, '')::INTEGER,
                             nota = NULLIF(%s, ''),
                             num_nota = NULLIF(%s, ''),
@@ -9567,94 +9587,109 @@ def requisicoes():
                             monitoramento = NULLIF(%s, ''),
                             monitoramento_resposta = NULLIF(%s, ''),
                             observacoes = NULLIF(%s, '')
-                    
+
                         WHERE id = %s
-                    """, (
-                        status,
-                        tipo,
-                        criterio,
-                        servidor_id,  # Verifica se há responsável selecionado
-                        servidor_id,  # Grava o responsável
-                        nota,
-                        num_nota,
-                        oficio,
-                        monitoramento,
-                        monitoramento_resposta,
-                        observacoes,
-                        req_id
-                    ))
+                        """,
+                        (
+                            status,
+                            tipo,
+                            criterio,
+                            servidor_id,
+                            servidor_id,
+                            nota,
+                            num_nota,
+                            oficio,
+                            monitoramento,
+                            monitoramento_resposta,
+                            observacoes,
+                            req_id
+                        )
+                    )
 
                 if status == "ANALISADO":
-                    cur.execute("""
+
+                    cur.execute(
+                        """
                         SELECT MAX(h.data) AS ultima_data
                         FROM horas h
-                        JOIN horas_requisicoes hr ON hr.hora_id = h.id
+                        JOIN horas_requisicoes hr
+                            ON hr.hora_id = h.id
                         WHERE hr.requisicao_id = %s
-                    """, (req_id,))
-    
+                        """,
+                        (req_id,)
+                    )
+
                     row = cur.fetchone()
+
                     if row and row["ultima_data"]:
-                        cur.execute("""
+                        cur.execute(
+                            """
                             UPDATE requisicoes
-                            SET data_fim=%s, data_conclusao=NOW()
-                            WHERE id=%s
-                        """, (row["ultima_data"], req_id))
-    
+                            SET
+                                data_fim = %s,
+                                data_conclusao = NOW()
+                            WHERE id = %s
+                            """,
+                            (row["ultima_data"], req_id)
+                        )
+
                 con.commit()
                 return "OK"
-    
+
             # ==========================================
             # ATUALIZAR DATA → ADMIN
             # ==========================================
             if acao == "atualizar_campo":
+
                 if session["perfil"] != "admin":
                     return "Acesso negado", 403
-    
+
                 campo = request.form.get("campo")
                 valor = request.form.get("valor")
-    
+
                 if campo not in ("data_inicio", "data_fim"):
                     return "Campo inválido", 400
-    
+
                 cur.execute(
                     f"UPDATE requisicoes SET {campo}=%s WHERE id=%s",
                     (valor or None, req_id)
                 )
-    
+
                 con.commit()
                 return "OK"
-    
+
             return "Ação desconhecida", 400
-    
+
         except Exception as e:
             con.rollback()
             print("ERRO POST /requisicoes:", e)
             return "Erro interno", 500
-    
+
         finally:
             con.close()
 
     # ======================
-    # LISTAGEM (OTIMIZADA)
+    # LISTAGEM
     # ======================
     page = int(request.args.get("page", 1))
-    per_page = int(request.args.get("per_page", 200))  # 200 é o ideal
+    per_page = int(request.args.get("per_page", 200))
     offset = (page - 1) * per_page
-    
+
     status = request.args.get("status")
     q = request.args.get("q")
-    
+
     base_sql = """
     FROM requisicoes r
     LEFT JOIN colaboradores c ON c.id = r.servidor_id
     WHERE 1=1
     """
+
     params = []
-    
+
     if status:
         base_sql += " AND r.status_analise = %s"
         params.append(status)
-    
+
     if q:
         base_sql += """
         AND (
@@ -9664,9 +9699,10 @@ def requisicoes():
             c.nome ILIKE %s
         )
         """
+
         like = f"%{q}%"
         params.extend([like, like, like, like])
-    
+
     # =================================================
     # BUSCA UMA A MAIS PARA SABER SE TEM PRÓXIMA PÁGINA
     # =================================================
@@ -9679,115 +9715,257 @@ def requisicoes():
         """,
         params + [per_page + 1, offset]
     )
-    
+
     rows = cur.fetchall()
-    
-    # Detecta se existe próxima página
+
     tem_proxima = len(rows) > per_page
     rows = rows[:per_page]
-    
-    # Detecta se existe página anterior
+
     tem_anterior = page > 1
-  
+
     # ======================================================
     # VERIFICA CHECKLIST DAS REQUISIÇÕES DA PÁGINA
     # ======================================================
-    
+
     checklist_chaves, checklist_fontes = carregar_checklists_google()
-    
+
     for r in rows:
-    
         r["checklist_status"] = verificar_checklist_requisicao(
             r,
             checklist_chaves,
             checklist_fontes
         )
-    
-    # Colaboradores (mantém como está)
-    cur.execute("SELECT id, nome FROM colaboradores ORDER BY nome")
+
+    # ======================================================
+    # COLABORADORES
+    # ======================================================
+
+    cur.execute(
+        "SELECT id, nome FROM colaboradores ORDER BY nome"
+    )
     colaboradores = cur.fetchall()
-    
+
     from datetime import date
     hoje = date.today().isoformat()
-    
+
+    # ======================================================
+    # BUSCA OS PDFs DE NOTA E RESPOSTA
+    # USANDO O NUM_NOTA DA REQUISIÇÃO
+    # ======================================================
+
+    numeros_notas = list({
+        str(r["num_nota"]).strip()
+        for r in rows
+        if r.get("num_nota") is not None
+        and str(r["num_nota"]).strip()
+    })
+
+    pdfs_notas_por_numero = {}
+    pdfs_respostas_por_numero = {}
+
+    if numeros_notas:
+
+        # ------------------------------------------
+        # PDFs DAS NOTAS
+        # Tabela: notas_auditoria_notas
+        # ------------------------------------------
+        cur.execute(
+            """
+            SELECT
+                num_nota::text AS num_nota,
+                drive_file_id,
+                web_view_link
+            FROM notas_auditoria_notas
+            WHERE num_nota::text = ANY(%s::text[])
+            ORDER BY criado_em DESC, id DESC
+            """,
+            (numeros_notas,)
+        )
+
+        arquivos_notas = cur.fetchall()
+
+        for arquivo in arquivos_notas:
+
+            numero = str(
+                arquivo["num_nota"] or ""
+            ).strip()
+
+            if not numero:
+                continue
+
+            link = arquivo["web_view_link"] or (
+                "https://drive.google.com/file/d/"
+                f"{arquivo['drive_file_id']}/view"
+            )
+
+            pdfs_notas_por_numero.setdefault(
+                numero, []
+            ).append({
+                "link": link
+            })
+
+        # ------------------------------------------
+        # PDFs DAS RESPOSTAS
+        # Tabela: notas_auditoria_respostas
+        # ------------------------------------------
+        cur.execute(
+            """
+            SELECT
+                num_nota::text AS num_nota,
+                drive_file_id,
+                web_view_link
+            FROM notas_auditoria_respostas
+            WHERE num_nota::text = ANY(%s::text[])
+            ORDER BY criado_em DESC, id DESC
+            """,
+            (numeros_notas,)
+        )
+
+        arquivos_respostas = cur.fetchall()
+
+        for arquivo in arquivos_respostas:
+
+            numero = str(
+                arquivo["num_nota"] or ""
+            ).strip()
+
+            if not numero:
+                continue
+
+            link = arquivo["web_view_link"] or (
+                "https://drive.google.com/file/d/"
+                f"{arquivo['drive_file_id']}/view"
+            )
+
+            pdfs_respostas_por_numero.setdefault(
+                numero, []
+            ).append({
+                "link": link
+            })
+
+    # Vincula os PDFs a cada requisição da página
+    for r in rows:
+
+        numero = str(
+            r.get("num_nota") or ""
+        ).strip()
+
+        r["pdf_nota"] = pdfs_notas_por_numero.get(
+            numero, []
+        )
+
+        r["pdf_resposta"] = pdfs_respostas_por_numero.get(
+            numero, []
+        )
+
     con.close()
 
     # ======================================================
     # LOCALIZA OS PDFs DOS CHECKLISTS
     # ======================================================
-    
+
     indice_pdfs, consulta_pdfs_ok = carregar_pdfs_checklist_drive()
-    
+
     for r in rows:
-    
+
         r["pdf_checklist"] = localizar_pdf_requisicao(
             r,
             indice_pdfs
         )
-    
+
         r["pdf_checklist_consulta_ok"] = consulta_pdfs_ok
 
+    # ======================================================
+    # HTML
+    # ======================================================
+
     html = """
-    
+
     <style>
-    tr.andamento { background:#ffe5e5; }
-    tr.analisando { background:#fff7cc; }
-    tr.analisado { background:#e5ffe5; }
-    
-    .btn.andamento { background:#d9534f; color:#fff }
-    .btn.analisando { background:#f0ad4e }
-    .btn.analisado { background:#5cb85c; color:#fff }
-    .btn.all { background:#0275d8; color:#fff }
-    .btn.ativo { outline:2px solid #000; }
-    
-   #tbl {
-    border-collapse: collapse;
-    position: relative;
+    tr.andamento {
+        background: #ffe5e5;
     }
-    
-    /* cabeçalho fixo */
+
+    tr.analisando {
+        background: #fff7cc;
+    }
+
+    tr.analisado {
+        background: #e5ffe5;
+    }
+
+    .btn.andamento {
+        background: #d9534f;
+        color: #fff;
+    }
+
+    .btn.analisando {
+        background: #f0ad4e;
+    }
+
+    .btn.analisado {
+        background: #5cb85c;
+        color: #fff;
+    }
+
+    .btn.all {
+        background: #0275d8;
+        color: #fff;
+    }
+
+    .btn.ativo {
+        outline: 2px solid #000;
+    }
+
+    #tbl {
+        border-collapse: collapse;
+        position: relative;
+    }
+
+    /* CABEÇALHO FIXO */
     #tbl th {
-    position: sticky;
-    top: 0;
-    background: #dce8fb !important;
-    color: #333;
-    z-index: 10;
-    text-align: center;
-    padding: 8px;
-    border: 1px solid #c5d3e5;
-    white-space: nowrap;
-}
-    
-    /* coluna chave */
+        position: sticky;
+        top: 0;
+        background: #dce8fb !important;
+        color: #333;
+        z-index: 10;
+        text-align: center;
+        padding: 8px;
+        border: 1px solid #c5d3e5;
+        white-space: nowrap;
+    }
+
+    /* COLUNA CHAVE */
     #tbl th:nth-child(1),
     #tbl td:nth-child(1) {
         position: sticky;
         left: 0;
         background: white;
         z-index: 9;
-        min-width:170px;
+        min-width: 170px;
     }
-    
-    /* coluna corte */
+
+    /* COLUNA CORTE */
     #tbl th:nth-child(2),
     #tbl td:nth-child(2) {
         position: sticky;
         left: 170px;
         background: white;
         z-index: 9;
-        min-width:110px;
+        min-width: 110px;
     }
-    
-    /* cabeçalho acima das colunas */
+
+    /* CABEÇALHO ACIMA DAS COLUNAS FIXAS */
     #tbl th:nth-child(1),
     #tbl th:nth-child(2) {
         z-index: 11;
     }
+
     .acoes-cell {
         white-space: nowrap;
         min-width: 130px;
     }
-    
+
     .acao-icone {
         display: inline-flex;
         align-items: center;
@@ -9803,549 +9981,832 @@ def requisicoes():
         cursor: pointer;
         vertical-align: middle;
     }
-    
+
     .acao-icone:hover {
         background: #e2e6ea;
         transform: translateY(-1px);
     }
-    
+
     .acao-pdf {
         background: #fde8e7;
     }
-    
+
     .acao-pdf:hover {
         background: #f8cfcc;
     }
+
     .checklist-cell {
         text-align: center;
         min-width: 85px;
         font-size: 22px;
         font-weight: bold;
     }
-    
+
     .checklist-ok {
         color: #198754;
     }
-    
+
     .checklist-nao {
         color: #dc3545;
     }
-    
+
     .checklist-erro {
         color: #e0a000;
     }
+
     .pdf-checklist-cell {
-    text-align: center;
-    min-width: 110px;
-}
+        text-align: center;
+        min-width: 110px;
+    }
 
-.pdf-lista {
-    position: absolute;
-    right: 0;
-    top: 32px;
-    z-index: 100;
-    background: white;
-    border: 1px solid #ccc;
-    border-radius: 8px;
-    padding: 10px;
-    min-width: 260px;
-    max-width: 400px;
-    max-height: 250px;
-    overflow-y: auto;
-    box-shadow: 0 3px 10px rgba(0,0,0,.15);
-}
+    /* COLUNAS DOS PDFs DA NOTA E DA RESPOSTA */
+    .pdf-vinculado-cell {
+        text-align: center;
+        min-width: 65px;
+        white-space: nowrap;
+    }
 
-.pdf-lista a {
-    display: block;
-    padding: 7px;
-    color: #333;
-    text-decoration: none;
-    border-bottom: 1px solid #eee;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
+    .pdf-lista {
+        position: absolute;
+        right: 0;
+        top: 32px;
+        z-index: 100;
+        background: white;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        padding: 10px;
+        min-width: 260px;
+        max-width: 400px;
+        max-height: 250px;
+        overflow-y: auto;
+        box-shadow: 0 3px 10px rgba(0,0,0,.15);
+    }
 
-.pdf-lista a:hover {
-    background: #f1f3f5;
-}
-.revisao-select {
-    min-width: 85px;
-    padding: 5px;
-    border-radius: 6px;
-    font-weight: bold;
-    text-align: center;
-    cursor: pointer;
-}
+    .pdf-lista a {
+        display: block;
+        padding: 7px;
+        color: #333;
+        text-decoration: none;
+        border-bottom: 1px solid #eee;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
 
-.revisao-sim {
-    background: #d1fae5;
-    color: #065f46;
-    border: 1px solid #198754;
-}
+    .pdf-lista a:hover {
+        background: #f1f3f5;
+    }
 
-.revisao-nao {
-    background: #fee2e2;
-    color: #991b1b;
-    border: 1px solid #dc3545;
-}
+    .revisao-select {
+        min-width: 85px;
+        padding: 5px;
+        border-radius: 6px;
+        font-weight: bold;
+        text-align: center;
+        cursor: pointer;
+    }
 
-.revisao-select:disabled {
-    opacity: 1;
-    cursor: not-allowed;
-}
+    .revisao-sim {
+        background: #d1fae5;
+        color: #065f46;
+        border: 1px solid #198754;
+    }
+
+    .revisao-nao {
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #dc3545;
+    }
+
+    .revisao-select:disabled {
+        opacity: 1;
+        cursor: not-allowed;
+    }
     </style>
-    
+
     <h3>Requisições</h3>
-    
-     <div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn all {% if not status %}ativo{% endif %}" href="/requisicoes">TODOS</a>
+
+    <div style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap">
+
+        <a class="btn all {% if not status %}ativo{% endif %}"
+           href="/requisicoes">
+            TODOS
+        </a>
+
         <a class="btn andamento {% if status=='ANDAMENTO' %}ativo{% endif %}"
-           href="/requisicoes?status=ANDAMENTO{% if q %}&q={{ q }}{% endif %}">ANDAMENTO</a>
+           href="/requisicoes?status=ANDAMENTO{% if q %}&q={{ q }}{% endif %}">
+            ANDAMENTO
+        </a>
+
         <a class="btn analisando {% if status=='ANALISANDO' %}ativo{% endif %}"
-           href="/requisicoes?status=ANALISANDO{% if q %}&q={{ q }}{% endif %}">ANALISANDO</a>
+           href="/requisicoes?status=ANALISANDO{% if q %}&q={{ q }}{% endif %}">
+            ANALISANDO
+        </a>
+
         <a class="btn analisado {% if status=='ANALISADO' %}ativo{% endif %}"
-           href="/requisicoes?status=ANALISADO{% if q %}&q={{ q }}{% endif %}">ANALISADO</a>
+           href="/requisicoes?status=ANALISADO{% if q %}&q={{ q }}{% endif %}">
+            ANALISADO
+        </a>
+
     </div>
 
     <form method="get" style="margin-bottom:10px;">
+
         {% if status %}
             <input type="hidden" name="status" value="{{ status }}">
         {% endif %}
-        <input type="text"
-               name="q"
-               value="{{ q or '' }}"
-               placeholder="Pesquisar em todas as requisições..."
-               style="width:100%;padding:8px;">
+
+        <input
+            type="text"
+            name="q"
+            value="{{ q or '' }}"
+            placeholder="Pesquisar em todas as requisições..."
+            style="width:100%;padding:8px;"
+        >
+
     </form>
 
-      <div style="margin:10px 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-    
+    <div style="margin:10px 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+
         {% if page > 1 %}
+
             <a href="?page=1{% if status %}&status={{status}}{% endif %}{% if q %}&q={{q}}{% endif %}">
                 ⏮ Primeira
             </a>
-    
+
             <a href="?page={{ page-1 }}{% if status %}&status={{status}}{% endif %}{% if q %}&q={{q}}{% endif %}">
                 ◀ Anterior
             </a>
+
         {% endif %}
-    
+
         <span>Página {{ page }}</span>
-    
+
         {% if tem_proxima %}
+
             <a href="?page={{ page+1 }}{% if status %}&status={{status}}{% endif %}{% if q %}&q={{q}}{% endif %}">
                 Próxima ▶
             </a>
+
         {% endif %}
-    
+
     </div>
+
     <div style="overflow:auto; margin-top:10px; max-height:70vh;">
-    <table id="tbl" style="min-width:1400px;">
-        <tr>
-            <th>Chave</th>
-            <th>Corte</th>
-            <th>Valor</th>
-            <th>Status</th>
-            <th>Tipo</th>
-            <th>Critério</th>
-            <th>Responsável</th>
-            <th>Início</th>
-            <th>Fim</th>
-            <th>Nº Nota</th>
-            <th>Ofício</th>
-            <th>Monitoramento</th>
-            <th>Ações</th>
-            <th>Checklist</th>
-            <th>PDF Checklist</th>
-            <th>Revisão</th>
-        </tr>
 
-        {% for r in rows %}
-        <tr class="{{ r.status_analise|lower }}">
-            <td>{{ r.chave }}</td>
-            <td>{{ fmt(r.data_corte) if r.data_corte else "" }}</td>
-            <td>{{ fmt_br(r.valor_requisicao) }}</td>
+        <table id="tbl" style="min-width:1550px;">
 
-            <td style="white-space:nowrap;">
-                <select onchange="salvar({{ r.id }})"
+            <tr>
+                <th>Chave</th>
+                <th>Corte</th>
+                <th>Valor</th>
+                <th>Status</th>
+                <th>Tipo</th>
+                <th>Critério</th>
+                <th>Responsável</th>
+                <th>Início</th>
+                <th>Fim</th>
+                <th>Nº Nota</th>
+                <th>Ofício</th>
+                <th>Monitoramento</th>
+                <th>Ações</th>
+                <th>Checklist</th>
+                <th>PDF Checklist</th>
+                <th>Nota</th>
+                <th>Resp.</th>
+                <th>Revisão</th>
+            </tr>
+
+            {% for r in rows %}
+
+            <tr class="{{ r.status_analise|lower }}">
+
+                <td>{{ r.chave }}</td>
+
+                <td>
+                    {{ fmt(r.data_corte) if r.data_corte else "" }}
+                </td>
+
+                <td>
+                    {{ fmt_br(r.valor_requisicao) }}
+                </td>
+
+                <td style="white-space:nowrap;">
+
+                    <select
+                        onchange="salvar({{ r.id }})"
                         id="status_{{ r.id }}"
-                        style="min-width:90px; padding:2px;">
-                    <option value=""></option>
-                    {% for s in ['ANDAMENTO','ANALISANDO','ANALISADO'] %}
-                        <option value="{{ s }}" {% if r.status_analise==s %}selected{% endif %}>
-                            {{ s }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </td>
+                        style="min-width:90px; padding:2px;"
+                    >
 
-            <td style="white-space:nowrap;">
-                <select onchange="salvar({{ r.id }})"
+                        <option value=""></option>
+
+                        {% for s in ['ANDAMENTO','ANALISANDO','ANALISADO'] %}
+
+                            <option
+                                value="{{ s }}"
+                                {% if r.status_analise==s %}selected{% endif %}
+                            >
+                                {{ s }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </td>
+
+                <td style="white-space:nowrap;">
+
+                    <select
+                        onchange="salvar({{ r.id }})"
                         id="tipo_{{ r.id }}"
-                        style="min-width:70px; padding:2px;">
-                    <option value=""></option>
-                    {% for t in ['CONTRATAÇÃO','LIQUIDAÇÃO','ADITAMENTO'] %}
-                        <option value="{{ t }}" {% if r.tipo==t %}selected{% endif %}>
-                            {{ t }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </td>
+                        style="min-width:70px; padding:2px;"
+                    >
 
-            <td style="white-space:nowrap;">
-                <select onchange="salvar({{ r.id }})"
+                        <option value=""></option>
+
+                        {% for t in ['CONTRATAÇÃO','LIQUIDAÇÃO','ADITAMENTO'] %}
+
+                            <option
+                                value="{{ t }}"
+                                {% if r.tipo==t %}selected{% endif %}
+                            >
+                                {{ t }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </td>
+
+                <td style="white-space:nowrap;">
+
+                    <select
+                        onchange="salvar({{ r.id }})"
                         id="criterio_{{ r.id }}"
-                        style="min-width:70px; padding:2px;">
+                        style="min-width:70px; padding:2px;"
+                    >
 
-                    <option value=""></option>
-                    {% for c in ['MATERIALIDADE','RELEVÂNCIA','RISCO','ENGENHARIA'] %}
-                        <option value="{{ c }}" {% if r.criterio==c %}selected{% endif %}>
-                            {{ c }}
+                        <option value=""></option>
+
+                        {% for c in ['MATERIALIDADE','RELEVÂNCIA','RISCO','ENGENHARIA'] %}
+
+                            <option
+                                value="{{ c }}"
+                                {% if r.criterio==c %}selected{% endif %}
+                            >
+                                {{ c }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </td>
+
+                <td>
+
+                    <select
+                        onchange="salvar({{ r.id }}, true)"
+                        id="servidor_{{ r.id }}"
+                    >
+
+                        <option value=""></option>
+
+                        {% for col in colaboradores %}
+
+                            <option
+                                value="{{ col.id }}"
+                                {% if r.servidor_id==col.id %}selected{% endif %}
+                            >
+                                {{ col.nome }}
+                            </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </td>
+
+                <td>
+
+                    <input
+                        type="date"
+                        id="data_inicio_{{ r.id }}"
+                        value="{{ r.data_inicio if r.data_inicio else '' }}"
+                        onchange="atualizarCampo({{ r.id }}, 'data_inicio', this.value)"
+                    >
+
+                </td>
+
+                <td>
+
+                    <input
+                        type="date"
+                        value="{{ r.data_fim or '' }}"
+                        onchange="atualizarCampo({{ r.id }}, 'data_fim', this.value)"
+                    >
+
+                </td>
+
+                <td>
+
+                    <input
+                        type="text"
+                        value="{{ r.num_nota or '' }}"
+                        id="num_nota_{{ r.id }}"
+                        onchange="salvar({{ r.id }})"
+                        style="width:90px;"
+                    >
+
+                </td>
+
+                <td>
+
+                    <input
+                        type="text"
+                        value="{{ r.oficio or '' }}"
+                        id="oficio_{{ r.id }}"
+                        onchange="salvar({{ r.id }})"
+                        style="width:100px;"
+                    >
+
+                </td>
+
+                <td>
+
+                    <select
+                        onchange="salvar({{ r.id }})"
+                        id="monitoramento_{{ r.id }}"
+                    >
+
+                        <option value=""></option>
+
+                        <option
+                            value="SIM"
+                            {% if r.monitoramento=='SIM' %}selected{% endif %}
+                        >
+                            SIM
                         </option>
-                    {% endfor %}
-                </select>
-            </td>
 
-            <td>
-                <select onchange="salvar({{ r.id }}, true)" id="servidor_{{ r.id }}">
-                    <option value=""></option>
-                    {% for col in colaboradores %}
-                        <option value="{{ col.id }}" {% if r.servidor_id==col.id %}selected{% endif %}>
-                            {{ col.nome }}
+                        <option
+                            value="NÃO"
+                            {% if r.monitoramento=='NÃO' %}selected{% endif %}
+                        >
+                            NÃO
                         </option>
-                    {% endfor %}
-                </select>
-            </td>
 
-            <td>
-                <input
-                    type="date"
-                    id="data_inicio_{{ r.id }}"
-                    value="{{ r.data_inicio if r.data_inicio else '' }}"
-                    onchange="atualizarCampo({{ r.id }}, 'data_inicio', this.value)"
-                >
+                    </select>
 
-            </td>
+                </td>
 
-            <td>
-                <input type="date"
-                       value="{{ r.data_fim or '' }}"
-                       onchange="atualizarCampo({{ r.id }}, 'data_fim', this.value)">
-            </td>
+                <td class="acoes-cell">
 
-            <td>
-                <input type="text"
-                       value="{{ r.num_nota or '' }}"
-                       id="num_nota_{{ r.id }}"
-                       onchange="salvar({{ r.id }})"
-                       style="width:90px;">
-            </td>
+                    {% set url_pdf = gerar_url_pdf_requisicao(r.chave) %}
 
-            <td>
-                <input type="text"
-                       value="{{ r.oficio or '' }}"
-                       id="oficio_{{ r.id }}"
-                       onchange="salvar({{ r.id }})"
-                       style="width:100px;">
-            </td>
-
-            <td>
-                <select onchange="salvar({{ r.id }})"
-                        id="monitoramento_{{ r.id }}">
-                    <option value=""></option>
-                    <option value="SIM" {% if r.monitoramento=='SIM' %}selected{% endif %}>SIM</option>
-                    <option value="NÃO" {% if r.monitoramento=='NÃO' %}selected{% endif %}>NÃO</option>
-                </select>
-            </td>
-            
-            <td class="acoes-cell">
-                {% set url_pdf = gerar_url_pdf_requisicao(r.chave) %}
-    
-                <a href="/requisicao/{{ r.id }}"
-                   class="acao-icone"
-                   title="Ver requisição">🔍</a>
-            
-                <a href="/requisicoes/editar/{{ r.id }}"
-                   class="acao-icone"
-                   title="Editar requisição">✏️</a>
-            
-                {% if url_pdf %}
-                    <a href="{{ url_pdf }}"
-                       target="_blank"
-                       rel="noopener noreferrer"
-                       class="acao-icone acao-pdf"
-                       title="Abrir PDF da requisição">📄</a>
-                {% endif %}
-            
-                <button onclick="excluir({{ r.id }})"
+                    <a
+                        href="/requisicao/{{ r.id }}"
                         class="acao-icone"
-                        title="Excluir">🗑️</button>
-            
-            </td>
+                        title="Ver requisição"
+                    >
+                        🔍
+                    </a>
 
-            <!-- CHECKLIST -->
-            <td class="checklist-cell">
+                    <a
+                        href="/requisicoes/editar/{{ r.id }}"
+                        class="acao-icone"
+                        title="Editar requisição"
+                    >
+                        ✏️
+                    </a>
 
-                {% if r.checklist_status == 'sim' %}
+                    {% if url_pdf %}
 
-                    <span class="checklist-ok"
-                          title="Checklist localizado nas planilhas">
-                        ✓
-                    </span>
-
-                {% elif r.checklist_status == 'nao' %}
-
-                    <span class="checklist-nao"
-                          title="Checklist não localizado">
-                        ✕
-                    </span>
-
-                {% else %}
-                    <span class="checklist-erro"
-                          title="Não foi possível consultar as duas planilhas">
-                        ?
-                    </span>
-                {% endif %}
-            </td>
-
-            <!-- PDF CHECKLIST -->
-            <td class="pdf-checklist-cell">
-
-                {% if r.pdf_checklist %}
-
-                    {% if r.pdf_checklist|length == 1 %}
-
-                        <a href="{{ r.pdf_checklist[0].link }}"
-                           target="_blank"
-                           rel="noopener noreferrer"
-                           class="acao-icone acao-pdf"
-                           title="{{ r.pdf_checklist[0].nome }}">
+                        <a
+                            href="{{ url_pdf }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="acao-icone acao-pdf"
+                            title="Abrir PDF da requisição"
+                        >
                             📄
                         </a>
 
+                    {% endif %}
+
+                    <button
+                        onclick="excluir({{ r.id }})"
+                        class="acao-icone"
+                        title="Excluir"
+                    >
+                        🗑️
+                    </button>
+
+                </td>
+
+                <!-- CHECKLIST -->
+                <td class="checklist-cell">
+
+                    {% if r.checklist_status == 'sim' %}
+
+                        <span
+                            class="checklist-ok"
+                            title="Checklist localizado nas planilhas"
+                        >
+                            ✓
+                        </span>
+
+                    {% elif r.checklist_status == 'nao' %}
+
+                        <span
+                            class="checklist-nao"
+                            title="Checklist não localizado"
+                        >
+                            ✕
+                        </span>
+
                     {% else %}
 
-                        <details style="position:relative;">
-
-                            <summary class="acao-icone acao-pdf"
-                                     title="Existem vários PDFs">
-                                📄 {{ r.pdf_checklist|length }}
-                            </summary>
-
-                            <div class="pdf-lista">
-
-                                {% for pdf in r.pdf_checklist %}
-
-                                    <a href="{{ pdf.link }}"
-                                       target="_blank"
-                                       rel="noopener noreferrer">
-                                        📄 {{ pdf.nome }}
-                                    </a>
-
-                                {% endfor %}
-
-                            </div>
-
-                        </details>
+                        <span
+                            class="checklist-erro"
+                            title="Não foi possível consultar as duas planilhas"
+                        >
+                            ?
+                        </span>
 
                     {% endif %}
 
-                {% elif not r.pdf_checklist_consulta_ok %}
+                </td>
 
-                    <span title="Erro na consulta ao Google Drive"
-                          style="color:#e0a000;font-weight:bold;">
-                        ?
-                    </span>
+                <!-- PDF CHECKLIST -->
+                <td class="pdf-checklist-cell">
 
-                {% else %}
-                    <span title="PDF não localizado"
-                          style="color:#999;">
-                        —
-                    </span>
-                {% endif %}
-            </td>
-            
-            <td>
-                <select
-                    id="nota_{{ r.id }}"
-                    class="revisao-select {{ 'revisao-sim' if r.nota == 'SIM' else 'revisao-nao' }}"
-                    {% if perfil == 'admin' %}
-                        onchange="atualizarCorRevisao(this); salvar({{ r.id }})"
+                    {% if r.pdf_checklist %}
+
+                        {% if r.pdf_checklist|length == 1 %}
+
+                            <a
+                                href="{{ r.pdf_checklist[0].link }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="acao-icone acao-pdf"
+                                title="{{ r.pdf_checklist[0].nome }}"
+                            >
+                                📄
+                            </a>
+
+                        {% else %}
+
+                            <details style="position:relative;">
+
+                                <summary
+                                    class="acao-icone acao-pdf"
+                                    title="Existem vários PDFs"
+                                >
+                                    📄 {{ r.pdf_checklist|length }}
+                                </summary>
+
+                                <div class="pdf-lista">
+
+                                    {% for pdf in r.pdf_checklist %}
+
+                                        <a
+                                            href="{{ pdf.link }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                        >
+                                            📄 {{ pdf.nome }}
+                                        </a>
+
+                                    {% endfor %}
+
+                                </div>
+
+                            </details>
+
+                        {% endif %}
+
+                    {% elif not r.pdf_checklist_consulta_ok %}
+
+                        <span
+                            title="Erro na consulta ao Google Drive"
+                            style="color:#e0a000;font-weight:bold;"
+                        >
+                            ?
+                        </span>
+
                     {% else %}
-                        disabled
-                        title="Somente administradores podem alterar a revisão"
+
+                        <span
+                            title="PDF não localizado"
+                            style="color:#999;"
+                        >
+                            —
+                        </span>
+
                     {% endif %}
-                >
-                    <option value="SIM" {% if r.nota == 'SIM' %}selected{% endif %}>
-                        SIM
-                    </option>
-            
-                    <option value="NÃO" {% if r.nota != 'SIM' %}selected{% endif %}>
-                        NÃO
-                    </option>
-                </select>
-            </td>
-        </tr>
-        {% endfor %}
-    </table>
+
+                </td>
+
+                <!-- PDF DA NOTA -->
+                <td class="pdf-vinculado-cell">
+
+                    {% for pdf in r.pdf_nota %}
+
+                        <a
+                            href="{{ pdf.link }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="acao-icone acao-pdf"
+                            title="Abrir PDF da nota"
+                            aria-label="Abrir PDF da nota"
+                        >
+                            📄
+                        </a>
+
+                    {% endfor %}
+
+                    {% if not r.pdf_nota %}
+
+                        <span
+                            title="PDF da nota não localizado"
+                            style="color:#999;"
+                        >
+                            —
+                        </span>
+
+                    {% endif %}
+
+                </td>
+
+                <!-- PDF DA RESPOSTA -->
+                <td class="pdf-vinculado-cell">
+
+                    {% for pdf in r.pdf_resposta %}
+
+                        <a
+                            href="{{ pdf.link }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="acao-icone acao-pdf"
+                            title="Abrir PDF da resposta"
+                            aria-label="Abrir PDF da resposta"
+                        >
+                            📄
+                        </a>
+
+                    {% endfor %}
+
+                    {% if not r.pdf_resposta %}
+
+                        <span
+                            title="PDF da resposta não localizado"
+                            style="color:#999;"
+                        >
+                            —
+                        </span>
+
+                    {% endif %}
+
+                </td>
+
+                <!-- REVISÃO -->
+                <td>
+
+                    <select
+                        id="nota_{{ r.id }}"
+                        class="revisao-select {{ 'revisao-sim' if r.nota == 'SIM' else 'revisao-nao' }}"
+                        {% if perfil == 'admin' %}
+                            onchange="atualizarCorRevisao(this); salvar({{ r.id }})"
+                        {% else %}
+                            disabled
+                            title="Somente administradores podem alterar a revisão"
+                        {% endif %}
+                    >
+
+                        <option
+                            value="SIM"
+                            {% if r.nota == 'SIM' %}selected{% endif %}
+                        >
+                            SIM
+                        </option>
+
+                        <option
+                            value="NÃO"
+                            {% if r.nota != 'SIM' %}selected{% endif %}
+                        >
+                            NÃO
+                        </option>
+
+                    </select>
+
+                </td>
+
+            </tr>
+
+            {% endfor %}
+
+        </table>
+
     </div>
+
     <script>
 
     const podeAtribuirResponsavel =
-    {% if perfil == 'admin' %}true{% else %}false{% endif %};
+        {% if perfil == 'admin' %}true{% else %}false{% endif %};
 
 
-function salvar(id, responsavelAlterado = false) {
+    function salvar(id, responsavelAlterado = false) {
 
-    const fd = new FormData();
+        const fd = new FormData();
 
-    fd.append("acao", "atualizar");
-    fd.append("id", id);
+        fd.append("acao", "atualizar");
+        fd.append("id", id);
 
-    fd.append(
-        "status_analise",
-        document.getElementById("status_" + id).value
-    );
-
-    fd.append(
-        "tipo",
-        document.getElementById("tipo_" + id).value
-    );
-
-    fd.append(
-        "criterio",
-        document.getElementById("criterio_" + id).value
-    );
-
-    fd.append(
-        "servidor_id",
-        document.getElementById("servidor_" + id).value
-    );
-
-    if (podeAtribuirResponsavel) {
         fd.append(
-            "nota",
-            document.getElementById("nota_" + id).value
+            "status_analise",
+            document.getElementById("status_" + id).value
         );
-    }
 
-    fd.append(
-        "num_nota",
-        document.getElementById("num_nota_" + id).value
-    );
+        fd.append(
+            "tipo",
+            document.getElementById("tipo_" + id).value
+        );
 
-    fd.append(
-        "oficio",
-        document.getElementById("oficio_" + id).value
-    );
+        fd.append(
+            "criterio",
+            document.getElementById("criterio_" + id).value
+        );
 
-    fd.append(
-        "monitoramento",
-        document.getElementById("monitoramento_" + id).value
-    );
+        fd.append(
+            "servidor_id",
+            document.getElementById("servidor_" + id).value
+        );
 
-    fetch("/requisicoes", {
-        method: "POST",
-        body: fd
-    })
-    .then(response => response.text())
-    .then(resp => {
+        if (podeAtribuirResponsavel) {
 
-        if (resp !== "OK") {
-            alert("Erro ao salvar");
-            console.error(resp);
-            return;
+            fd.append(
+                "nota",
+                document.getElementById("nota_" + id).value
+            );
+
         }
 
-        // Preencher a data na tela após atribuir o responsável.
-        if (
-            responsavelAlterado &&
-            podeAtribuirResponsavel
-        ) {
+        fd.append(
+            "num_nota",
+            document.getElementById("num_nota_" + id).value
+        );
 
-            const responsavel =
-                document.getElementById("servidor_" + id);
+        fd.append(
+            "oficio",
+            document.getElementById("oficio_" + id).value
+        );
 
-            const campoInicio =
-                document.getElementById("data_inicio_" + id);
+        fd.append(
+            "monitoramento",
+            document.getElementById("monitoramento_" + id).value
+        );
 
+        fetch("/requisicoes", {
+            method: "POST",
+            body: fd
+        })
+
+        .then(response => response.text())
+
+        .then(resp => {
+
+            if (resp !== "OK") {
+
+                alert("Erro ao salvar");
+                console.error(resp);
+                return;
+
+            }
+
+            // Preencher a data na tela após atribuir o responsável.
             if (
-                responsavel &&
-                responsavel.value &&
-                campoInicio &&
-                !campoInicio.value
+                responsavelAlterado &&
+                podeAtribuirResponsavel
             ) {
 
-                const agora = new Date();
+                const responsavel =
+                    document.getElementById("servidor_" + id);
 
-                const ano = agora.getFullYear();
+                const campoInicio =
+                    document.getElementById("data_inicio_" + id);
 
-                const mes = String(
-                    agora.getMonth() + 1
-                ).padStart(2, "0");
+                if (
+                    responsavel &&
+                    responsavel.value &&
+                    campoInicio &&
+                    !campoInicio.value
+                ) {
 
-                const dia = String(
-                    agora.getDate()
-                ).padStart(2, "0");
+                    const agora = new Date();
 
-                campoInicio.value =
-                    `${ano}-${mes}-${dia}`;
+                    const ano = agora.getFullYear();
+
+                    const mes = String(
+                        agora.getMonth() + 1
+                    ).padStart(2, "0");
+
+                    const dia = String(
+                        agora.getDate()
+                    ).padStart(2, "0");
+
+                    campoInicio.value =
+                        `${ano}-${mes}-${dia}`;
+
+                }
+
             }
+
+        })
+
+        .catch(err => {
+
+            alert("Erro de rede");
+            console.error(err);
+
+        });
+
+    }
+
+
+    function excluir(id) {
+
+        if (!confirm("Excluir esta requisição?")) return;
+
+        let fd = new FormData();
+
+        fd.append("acao", "excluir");
+        fd.append("id", id);
+
+        fetch("/requisicoes", {
+            method: "POST",
+            body: fd
+        })
+        .then(() => location.reload());
+
+    }
+
+
+    function atualizarCampo(id, campo, valor) {
+
+        let fd = new FormData();
+
+        fd.append("acao", "atualizar_campo");
+        fd.append("id", id);
+        fd.append("campo", campo);
+        fd.append("valor", valor);
+
+        fetch("/requisicoes", {
+            method: "POST",
+            body: fd
+        });
+
+    }
+
+
+    function atualizarCorRevisao(select) {
+
+        select.classList.remove(
+            "revisao-sim",
+            "revisao-nao"
+        );
+
+        if (select.value === "SIM") {
+
+            select.classList.add("revisao-sim");
+
+        } else {
+
+            select.classList.add("revisao-nao");
+
         }
 
-    })
-    .catch(err => {
-        alert("Erro de rede");
-        console.error(err);
-    });
-}
-
-    function excluir(id){
-        if(!confirm("Excluir esta requisição?")) return;
-        let fd = new FormData();
-        fd.append("acao","excluir");
-        fd.append("id",id);
-
-        fetch("/requisicoes",{method:"POST", body:fd})
-            .then(()=>location.reload());
     }
-    
-function atualizarCampo(id, campo, valor){
-    let fd = new FormData();
-    fd.append("acao","atualizar_campo");
-    fd.append("id", id);
-    fd.append("campo", campo);
-    fd.append("valor", valor);
 
-    fetch("/requisicoes", { method:"POST", body:fd });
-}
-function atualizarCorRevisao(select) {
-
-    select.classList.remove(
-        "revisao-sim",
-        "revisao-nao"
-    );
-
-    if (select.value === "SIM") {
-        select.classList.add("revisao-sim");
-    } else {
-        select.classList.add("revisao-nao");
-    }
-}
     </script>
+
     """
 
     return render_template_string(
-        BASE.replace("{% block content %}{% endblock %}", html),
+        BASE.replace(
+            "{% block content %}{% endblock %}",
+            html
+        ),
         rows=rows,
         colaboradores=colaboradores,
         hoje=hoje,
         user=session["user"],
         perfil=session["perfil"],
         page=page,
-        tem_proxima=tem_proxima,  # ✅ substitui total_pages
+        tem_proxima=tem_proxima,
         status=status,
-        q=q,                     # ✅ mantém busca
+        q=q,
         fmt=fmt,
         fmt_br=fmt_br,
         gerar_url_pdf_requisicao=gerar_url_pdf_requisicao
@@ -11426,45 +11887,499 @@ perc_valor_req_nota=perc_valor_req_nota,
 fmt_br=fmt_br
 )
 
-@app.route("/notas-auditoria", methods=["GET","POST"])
+# ================================================================
+# RESPOSTAS DE NOTAS DE AUDITORIA - CONFIGURAÇÃO E FUNÇÕES AUXILIARES
+# Cole esta parte UMA VEZ, antes da rota /notas-auditoria.
+# Usa requests, json e time já existentes no app.py.
+# ================================================================
+
+DRIVE_RESPOSTAS_NA_FOLDER_ID = "1m2Ov6s5K-X-TGTanX1u1ox5M7QyiHErR"
+DRIVE_NOTAS_NA_FOLDER_ID = "1nkAdN9avNTXBuwjq-cYQ-CClg0hw1T3H"
+
+# Para teste, os dados podem ficar diretamente no app.py.
+# NÃO são a API key: são credenciais OAuth do usuário que tem acesso à pasta.
+GOOGLE_DRIVE_OAUTH_CLIENT_ID = "COLE_AQUI_O_CLIENT_ID"
+GOOGLE_DRIVE_OAUTH_CLIENT_SECRET = "COLE_AQUI_O_CLIENT_SECRET"
+GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN = "COLE_AQUI_O_REFRESH_TOKEN"
+
+DRIVE_RESPOSTAS_MAX_BYTES = 25 * 1024 * 1024  # 25 MB
+
+
+def _erro_google_drive(resposta, etapa):
+    """Extrai somente código/mensagem de erro, nunca tokens ou segredos."""
+    try:
+        dados = resposta.json()
+    except Exception:
+        dados = {}
+
+    erro = dados.get("error", {}) if isinstance(dados, dict) else {}
+
+    # OAuth token endpoint costuma retornar error + error_description.
+    if isinstance(erro, str):
+        codigo = erro
+        descricao = dados.get("error_description", "") if isinstance(dados, dict) else ""
+        return f"{etapa}: HTTP {resposta.status_code}; {codigo}: {descricao}".strip()
+
+    if isinstance(erro, dict):
+        codigo = erro.get("status") or erro.get("code") or ""
+        mensagem = erro.get("message") or dados.get("error_description") or ""
+        motivos = []
+        for item in erro.get("errors", []) or []:
+            if isinstance(item, dict) and item.get("reason"):
+                motivos.append(str(item["reason"]))
+        extra = f"; motivos: {', '.join(motivos)}" if motivos else ""
+        return f"{etapa}: HTTP {resposta.status_code}; {codigo}; {mensagem}{extra}".strip()
+
+    descricao = dados.get("error_description", "") if isinstance(dados, dict) else ""
+    return f"{etapa}: HTTP {resposta.status_code}; {descricao or 'resposta sem detalhe'}"
+
+
+def obter_token_oauth_drive_respostas():
+    """Gera um access token novo usando o refresh token OAuth."""
+
+    credenciais = {
+        "Client ID": GOOGLE_DRIVE_OAUTH_CLIENT_ID,
+        "Client Secret": GOOGLE_DRIVE_OAUTH_CLIENT_SECRET,
+        "Refresh Token": GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN
+    }
+    faltando = [
+        nome for nome, valor in credenciais.items()
+        if not valor or str(valor).startswith("COLE_AQUI_")
+    ]
+    if faltando:
+        raise ValueError(
+            "Preencha no app.py: " + ", ".join(faltando) +
+            ". Os textos COLE_AQUI_ são apenas marcadores."
+        )
+
+    resposta = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": GOOGLE_DRIVE_OAUTH_CLIENT_ID,
+            "client_secret": GOOGLE_DRIVE_OAUTH_CLIENT_SECRET,
+            "refresh_token": GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN,
+            "grant_type": "refresh_token"
+        },
+        timeout=(10, 30)
+    )
+
+    if resposta.status_code != 200:
+        raise RuntimeError(_erro_google_drive(resposta, "Renovação OAuth"))
+
+    dados = resposta.json()
+    token = dados.get("access_token")
+    if not token:
+        raise RuntimeError("OAuth respondeu sem access_token.")
+    return token
+
+
+def verificar_pasta_drive(token, folder_id):
+    """Confirma se uma pasta existe e se a conta OAuth pode adicionar arquivos."""
+    resposta = requests.get(
+        "https://www.googleapis.com/drive/v3/files/" + folder_id,
+        params={
+            "supportsAllDrives": "true",
+            "fields": "id,name,mimeType,capabilities(canAddChildren)"
+        },
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=(10, 30)
+    )
+    if resposta.status_code != 200:
+        raise RuntimeError(_erro_google_drive(resposta, "Verificação da pasta de destino"))
+
+    pasta = resposta.json()
+    if pasta.get("mimeType") != "application/vnd.google-apps.folder":
+        raise RuntimeError(
+            "O ID configurado existe, mas não identifica uma pasta do Google Drive."
+        )
+
+    pode_adicionar = (pasta.get("capabilities") or {}).get("canAddChildren")
+    if pode_adicionar is not True:
+        raise PermissionError(
+            "A conta autorizada pelo OAuth não tem permissão para adicionar arquivos "
+            "nessa pasta. Compartilhe a pasta com essa conta como Editor."
+        )
+    return pasta
+
+
+def verificar_pasta_respostas_drive(token):
+    """Mantida para compatibilidade com o diagnóstico já existente."""
+    return verificar_pasta_drive(token, DRIVE_RESPOSTAS_NA_FOLDER_ID)
+
+
+def enviar_pdf_resposta_drive(token, conteudo_pdf, nome_original, num_nota):
+    """Envia PDF com o nome original e associa a N.A. por metadado interno."""
+
+    if not DRIVE_RESPOSTAS_NA_FOLDER_ID:
+        raise ValueError("Pasta de respostas do Drive não configurada.")
+
+    metadata = {
+        "name": nome_original,
+        "mimeType": "application/pdf",
+        "parents": [DRIVE_RESPOSTAS_NA_FOLDER_ID],
+        # Metadado privado da aplicação. Não depende do nome do arquivo.
+        "appProperties": {
+            "cgmpmu_tipo": "resposta_nota_auditoria",
+            "cgmpmu_num_nota": str(num_nota)
+        }
+    }
+
+    # Drive v3 recebe upload multipart/related.
+    boundary = "cgmpmu_resposta_" + str(int(time.time() * 1000000))
+    boundary_bytes = boundary.encode("ascii")
+
+    corpo = (
+        b"--" + boundary_bytes + b"\r\n"
+        b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+        + json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+        + b"\r\n--" + boundary_bytes + b"\r\n"
+        b"Content-Type: application/pdf\r\n"
+        b"Content-Transfer-Encoding: binary\r\n\r\n"
+        + conteudo_pdf
+        + b"\r\n--" + boundary_bytes + b"--\r\n"
+    )
+
+    resposta = requests.post(
+        "https://www.googleapis.com/upload/drive/v3/files",
+        params={
+            "uploadType": "multipart",
+            "supportsAllDrives": "true",
+            "fields": "id,name,mimeType,webViewLink,createdTime"
+        },
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": f"multipart/related; boundary={boundary}"
+        },
+        data=corpo,
+        timeout=(20, 180)
+    )
+
+    if resposta.status_code not in (200, 201):
+        # Evita devolver conteúdo potencialmente sensível do Google ao navegador.
+        raise RuntimeError(
+            "Falha no upload para o Google Drive "
+            f"(HTTP {resposta.status_code}). Confira a permissão de edição na pasta."
+        )
+
+    arquivo_drive = resposta.json()
+
+    if not arquivo_drive.get("id"):
+        raise RuntimeError("O Google Drive não retornou o ID do arquivo enviado.")
+
+    arquivo_drive["webViewLink"] = arquivo_drive.get("webViewLink") or (
+        "https://drive.google.com/file/d/"
+        f"{arquivo_drive['id']}/view"
+    )
+
+    return arquivo_drive
+
+
+def enviar_pdf_nota_drive(token, conteudo_pdf, nome_original, num_nota):
+    """Envia o PDF da nota para a pasta própria e vincula pela N.A."""
+    metadata = {
+        "name": nome_original,
+        "mimeType": "application/pdf",
+        "parents": [DRIVE_NOTAS_NA_FOLDER_ID],
+        "appProperties": {
+            "cgmpmu_tipo": "nota_auditoria",
+            "cgmpmu_num_nota": str(num_nota)
+        }
+    }
+
+    boundary = "cgmpmu_nota_" + str(int(time.time() * 1000000))
+    boundary_bytes = boundary.encode("ascii")
+    corpo = (
+        b"--" + boundary_bytes + b"\r\n"
+        b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+        + json.dumps(metadata, ensure_ascii=False).encode("utf-8")
+        + b"\r\n--" + boundary_bytes + b"\r\n"
+        b"Content-Type: application/pdf\r\n"
+        b"Content-Transfer-Encoding: binary\r\n\r\n"
+        + conteudo_pdf
+        + b"\r\n--" + boundary_bytes + b"--\r\n"
+    )
+
+    resposta = requests.post(
+        "https://www.googleapis.com/upload/drive/v3/files",
+        params={
+            "uploadType": "multipart",
+            "supportsAllDrives": "true",
+            "fields": "id,name,mimeType,webViewLink,createdTime"
+        },
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": f"multipart/related; boundary={boundary}"
+        },
+        data=corpo,
+        timeout=(20, 180)
+    )
+
+    if resposta.status_code not in (200, 201):
+        raise RuntimeError(
+            "Falha no upload do PDF da nota para o Google Drive "
+            f"(HTTP {resposta.status_code}). Confira a permissão da pasta."
+        )
+
+    arquivo_drive = resposta.json()
+    if not arquivo_drive.get("id"):
+        raise RuntimeError("O Google Drive não retornou o ID do PDF da nota.")
+
+    arquivo_drive["webViewLink"] = arquivo_drive.get("webViewLink") or (
+        "https://drive.google.com/file/d/" + arquivo_drive["id"] + "/view"
+    )
+    return arquivo_drive
+
+
+# ================================================================
+# SQL PARA EXECUTAR UMA ÚNICA VEZ NO POSTGRESQL
+# ================================================================
+# CREATE TABLE IF NOT EXISTS notas_auditoria_respostas (
+#     id BIGSERIAL PRIMARY KEY,
+#     num_nota TEXT NOT NULL,
+#     drive_file_id TEXT NOT NULL UNIQUE,
+#     nome_arquivo TEXT NOT NULL,
+#     web_view_link TEXT,
+#     mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+#     servidor_id BIGINT,
+#     criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+# );
+# CREATE INDEX IF NOT EXISTS idx_notas_auditoria_respostas_num_nota
+#     ON notas_auditoria_respostas (num_nota);
+#
+# CREATE TABLE IF NOT EXISTS notas_auditoria_notas (
+#     id BIGSERIAL PRIMARY KEY,
+#     num_nota TEXT NOT NULL,
+#     drive_file_id TEXT NOT NULL UNIQUE,
+#     nome_arquivo TEXT NOT NULL,
+#     web_view_link TEXT,
+#     mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+#     servidor_id BIGINT,
+#     criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+# );
+# CREATE INDEX IF NOT EXISTS idx_notas_auditoria_notas_num_nota
+#     ON notas_auditoria_notas (num_nota);
+# ================================================================
+
+
+@app.route("/diagnosticar-drive-respostas")
+def diagnosticar_drive_respostas():
+    """Teste administrativo de OAuth e permissão de escrita, sem enviar PDF."""
+    if "user" not in session:
+        return redirect("/")
+    if session.get("perfil") != "admin":
+        return "Acesso negado", 403
+
+    try:
+        token = obter_token_oauth_drive_respostas()
+        pasta = verificar_pasta_respostas_drive(token)
+
+        # Confere também se a tabela que registra os vínculos existe.
+        con_diag = get_db()
+        cur_diag = con_diag.cursor()
+        cur_diag.execute("SELECT 1 FROM notas_auditoria_respostas LIMIT 1")
+        cur_diag.fetchone()
+        con_diag.close()
+
+        return (
+            "Conexão com Google Drive OK.\n"
+            f"Pasta: {pasta.get('name', '(sem nome)')}\n"
+            "Permissão para adicionar arquivos: SIM\n"
+            "Tabela notas_auditoria_respostas: OK\n"
+            "Agora teste o upload pela tela de Notas de Auditoria."
+        ), 200, {"Content-Type": "text/plain; charset=utf-8"}
+    except Exception as erro:
+        print(
+            "DIAGNÓSTICO DRIVE RESPOSTAS:",
+            type(erro).__name__,
+            str(erro)
+        )
+        return (
+            "Falha na conexão/permissão do Google Drive: " + str(erro) +
+            "\nOs tokens e segredos não são exibidos nesta página.",
+            400,
+            {"Content-Type": "text/plain; charset=utf-8"}
+        )
+
+
+@app.route("/notas-auditoria", methods=["GET", "POST"])
 def notas_auditoria():
 
     if "user" not in session:
         return redirect("/")
 
+    perfil = session.get("perfil")
+    user_id = session.get("user_id")
+
     con = get_db()
     cur = con.cursor()
 
-    # =========================
-    # PAGINAÇÃO
-    # =========================
+    # ============================================================
+    # PAGINAÇÃO E BUSCA
+    # ============================================================
     try:
-        page = int(request.args.get("page", 1))
-        if page < 1:
-            page = 1
-    except:
+        page = max(1, int(request.args.get("page", 1)))
+    except (TypeError, ValueError):
         page = 1
-    
+
     try:
         per_page = int(request.args.get("per_page", 25))
         if per_page not in (10, 25, 50, 100):
             per_page = 25
-    except:
+    except (TypeError, ValueError):
         per_page = 25
 
     offset = (page - 1) * per_page
+    busca = request.args.get("busca", "").strip()
 
-    # =========================
-    # SALVAR EDIÇÃO DA NOTA
-    # =========================
+    return_to_padrao = request.full_path
+    if return_to_padrao.endswith("?"):
+        return_to_padrao = return_to_padrao[:-1]
+    if not return_to_padrao.startswith("/notas-auditoria"):
+        return_to_padrao = "/notas-auditoria"
+
+    def redirecionar_com_status(status):
+        destino = request.form.get("return_to", "/notas-auditoria")
+        # Impede que o campo hidden seja usado como redirecionamento externo.
+        if not destino.startswith("/notas-auditoria"):
+            destino = "/notas-auditoria"
+        separador = "&" if "?" in destino else "?"
+        return redirect(destino + separador + status)
+
+    # ============================================================
+    # POST: SUBIR RESPOSTA OU SALVAR DADOS DA NOTA
+    # ============================================================
     if request.method == "POST":
 
-        num_nota = request.form.get("num_nota")
+        acao = request.form.get("acao", "salvar")
+        num_nota = (request.form.get("num_nota") or "").strip()
+
+        if not num_nota:
+            con.close()
+            return redirect("/notas-auditoria")
+
+        # Confirma que a N.A. pertence ao conjunto visível ao usuário.
+        cur.execute("""
+            SELECT 1
+            FROM requisicoes r
+            WHERE r.num_nota::text = %s
+              AND (%s = 'admin' OR r.servidor_id = %s)
+            LIMIT 1
+        """, (num_nota, perfil, user_id))
+
+        pode_acessar_nota = cur.fetchone()
+        if not pode_acessar_nota:
+            con.close()
+            return "Acesso negado", 403
+
+        # --------------------------------------------------------
+        # UPLOAD DO PDF DA NOTA OU DA RESPOSTA
+        # Cada tipo usa sua própria tabela e pasta do Drive.
+        # --------------------------------------------------------
+        if acao in ("upload_nota", "upload_resposta"):
+
+            eh_nota = acao == "upload_nota"
+            campo_arquivo = "arquivo_nota" if eh_nota else "arquivo_resposta"
+            tabela = "notas_auditoria_notas" if eh_nota else "notas_auditoria_respostas"
+            descricao = "NOTA" if eh_nota else "RESPOSTA"
+            pasta_id = DRIVE_NOTAS_NA_FOLDER_ID if eh_nota else DRIVE_RESPOSTAS_NA_FOLDER_ID
+            func_upload = enviar_pdf_nota_drive if eh_nota else enviar_pdf_resposta_drive
+            status_prefixo = "upload_nota" if eh_nota else "upload_resposta"
+
+            arquivo = request.files.get(campo_arquivo)
+            if not arquivo or not arquivo.filename:
+                con.close()
+                return redirecionar_com_status(f"{status_prefixo}=sem_arquivo")
+
+            nome_original = arquivo.filename.replace("\\", "/").rsplit("/", 1)[-1].strip()
+            if not nome_original or not nome_original.lower().endswith(".pdf"):
+                con.close()
+                return redirecionar_com_status(f"{status_prefixo}=nao_pdf")
+
+            conteudo_pdf = arquivo.read(DRIVE_RESPOSTAS_MAX_BYTES + 1)
+            if len(conteudo_pdf) > DRIVE_RESPOSTAS_MAX_BYTES:
+                con.close()
+                return redirecionar_com_status(f"{status_prefixo}=grande")
+
+            if not conteudo_pdf.startswith(b"%PDF-"):
+                con.close()
+                return redirecionar_com_status(f"{status_prefixo}=nao_pdf")
+
+            try:
+                token = obter_token_oauth_drive_respostas()
+                pasta_destino = verificar_pasta_drive(token, pasta_id)
+                print(
+                    f"DRIVE {descricao}: pasta confirmada:",
+                    pasta_destino.get("name"),
+                    "| canAddChildren=True"
+                )
+
+                arquivo_drive = func_upload(
+                    token=token,
+                    conteudo_pdf=conteudo_pdf,
+                    nome_original=nome_original,
+                    num_nota=num_nota
+                )
+
+                drive_file_id = arquivo_drive["id"]
+                web_view_link = arquivo_drive.get("webViewLink") or (
+                    "https://drive.google.com/file/d/" + drive_file_id + "/view"
+                )
+
+                try:
+                    cur.execute(f"""
+                        INSERT INTO {tabela}
+                            (num_nota, drive_file_id, nome_arquivo,
+                             web_view_link, mime_type, servidor_id)
+                        VALUES (%s, %s, %s, %s, %s, %s)
+                    """, (
+                        num_nota,
+                        drive_file_id,
+                        nome_original,
+                        web_view_link,
+                        "application/pdf",
+                        user_id
+                    ))
+                    con.commit()
+
+                except Exception:
+                    con.rollback()
+                    # Se o banco falhar, remove o arquivo recém-enviado do Drive.
+                    try:
+                        requests.delete(
+                            "https://www.googleapis.com/drive/v3/files/" + drive_file_id,
+                            headers={"Authorization": f"Bearer {token}"},
+                            params={"supportsAllDrives": "true"},
+                            timeout=(10, 30)
+                        )
+                    except Exception:
+                        pass
+                    raise
+
+                con.close()
+                return redirecionar_com_status(f"{status_prefixo}=ok")
+
+            except Exception as erro:
+                con.rollback()
+                print(
+                    f"ERRO AO SUBIR {descricao} DA N.A.",
+                    num_nota,
+                    type(erro).__name__,
+                    str(erro)
+                )
+                con.close()
+                return redirecionar_com_status(f"{status_prefixo}=erro")
+
+        # --------------------------------------------------------
+        # SALVAR VALOR POSTERIOR / OBSERVAÇÕES / STATUS
+        # --------------------------------------------------------
         valor_posterior = request.form.get("valor_posterior")
 
         if valor_posterior:
-            valor_posterior = valor_posterior.strip()
-            valor_posterior = valor_posterior.replace(".", "").replace(",", ".")
+            valor_posterior = (
+                valor_posterior.strip()
+                .replace(".", "")
+                .replace(",", ".")
+            )
         else:
             valor_posterior = None
 
@@ -11472,538 +12387,461 @@ def notas_auditoria():
         status = request.form.get("status")
 
         cur.execute("""
-        INSERT INTO notas_auditoria
-        (num_nota, valor_posterior, observacoes, status)
-        VALUES (%s,%s,%s,%s)
-        ON CONFLICT (num_nota)
-        DO UPDATE SET
-            valor_posterior = EXCLUDED.valor_posterior,
-            observacoes = EXCLUDED.observacoes,
-            status = EXCLUDED.status
-        """,(num_nota,valor_posterior,observacoes,status))
+            INSERT INTO notas_auditoria
+                (num_nota, valor_posterior, observacoes, status)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (num_nota)
+            DO UPDATE SET
+                valor_posterior = EXCLUDED.valor_posterior,
+                observacoes = EXCLUDED.observacoes,
+                status = EXCLUDED.status
+        """, (num_nota, valor_posterior, observacoes, status))
 
         con.commit()
+        con.close()
+        return redirecionar_com_status("salvo=ok")
 
-    # =========================
-    # BUSCA
-    # =========================
-    busca = request.args.get("busca","").strip()
-
-    # =========================
-    # COUNT TOTAL (PAGINAÇÃO)
-    # =========================
+    # ============================================================
+    # TOTAL DE NOTAS PARA PAGINAÇÃO
+    # A busca considera N.A., colaborador e chave da requisição.
+    # ============================================================
     count_sql = """
-    SELECT COUNT(DISTINCT r.num_nota)
-    FROM requisicoes r
-    LEFT JOIN colaboradores c ON c.id = r.servidor_id
-    WHERE r.num_nota IS NOT NULL
-      AND r.num_nota <> ''
+        SELECT COUNT(*) AS total
+        FROM (
+            SELECT DISTINCT r.num_nota
+            FROM requisicoes r
+            LEFT JOIN colaboradores c ON c.id = r.servidor_id
+            WHERE r.num_nota IS NOT NULL
+              AND r.num_nota::text <> ''
     """
-
     count_params = []
 
-    if session.get("perfil") != "admin":
+    if perfil != "admin":
         count_sql += " AND r.servidor_id = %s"
-        count_params.append(session.get("user_id"))
+        count_params.append(user_id)
 
     if busca:
         count_sql += """
-        AND (
-            r.num_nota ILIKE %s
-            OR c.nome ILIKE %s
-        )
+              AND (
+                    r.num_nota::text ILIKE %s
+                 OR COALESCE(c.nome, '') ILIKE %s
+                 OR COALESCE(r.chave::text, '') ILIKE %s
+              )
         """
-        count_params.append(f"%{busca}%")
-        count_params.append(f"%{busca}%")
+        termo = f"%{busca}%"
+        count_params.extend([termo, termo, termo])
+
+    count_sql += ") AS notas_encontradas"
 
     cur.execute(count_sql, count_params)
-    total = cur.fetchone()["count"]
+    total = cur.fetchone()["total"]
 
-    # =========================
-    # LISTAR NOTAS (COM LIMIT)
-    # =========================
+    # ============================================================
+    # LISTAGEM DAS NOTAS
+    # A CTE encontra as N.A. que correspondem à busca. A consulta
+    # externa agrega TODAS as requisições daquela N.A. no escopo
+    # de acesso do usuário, e não apenas a chave que coincidiu.
+    # ============================================================
     sql = """
-    SELECT
-        r.num_nota,
-
-        COUNT(r.id) AS qtd_requisicoes,
-
-        SUM(r.valor_requisicao) AS valor_nota,
-
-        na.valor_posterior,
-        na.observacoes,
-        na.status,
-
-        STRING_AGG(DISTINCT c.nome, ', ') AS responsavel,
-        
-        CASE 
-            WHEN na.valor_posterior IS NOT NULL 
-            THEN SUM(r.valor_requisicao) - na.valor_posterior
-            ELSE NULL
-        END AS diferenca
-
-    FROM requisicoes r
-
-    LEFT JOIN colaboradores c
-        ON c.id = r.servidor_id
-
-    LEFT JOIN notas_auditoria na
-        ON na.num_nota = r.num_nota
-
-    WHERE r.num_nota IS NOT NULL
-      AND r.num_nota <> ''
+        WITH notas_filtradas AS (
+            SELECT DISTINCT r.num_nota
+            FROM requisicoes r
+            LEFT JOIN colaboradores c ON c.id = r.servidor_id
+            WHERE r.num_nota IS NOT NULL
+              AND r.num_nota::text <> ''
     """
-
     params = []
 
-    if session.get("perfil") != "admin":
+    if perfil != "admin":
         sql += " AND r.servidor_id = %s"
-        params.append(session.get("user_id"))
+        params.append(user_id)
 
     if busca:
         sql += """
-        AND (
-            r.num_nota ILIKE %s
-            OR c.nome ILIKE %s
-        )
+              AND (
+                    r.num_nota::text ILIKE %s
+                 OR COALESCE(c.nome, '') ILIKE %s
+                 OR COALESCE(r.chave::text, '') ILIKE %s
+              )
         """
-        params.append(f"%{busca}%")
-        params.append(f"%{busca}%")
+        termo = f"%{busca}%"
+        params.extend([termo, termo, termo])
 
     sql += """
-    GROUP BY
-        r.num_nota,
-        na.valor_posterior,
-        na.observacoes,
-        na.status
-
-    ORDER BY r.num_nota
-    LIMIT %s OFFSET %s
+        )
+        SELECT
+            r.num_nota,
+            COUNT(DISTINCT r.id) AS qtd_requisicoes,
+            COALESCE(SUM(r.valor_requisicao), 0) AS valor_nota,
+            na.valor_posterior,
+            na.observacoes,
+            na.status,
+            STRING_AGG(DISTINCT c.nome, ', ' ORDER BY c.nome)
+                FILTER (WHERE c.nome IS NOT NULL) AS responsavel,
+            STRING_AGG(
+                DISTINCT r.chave::text,
+                E'\\n' ORDER BY r.chave::text
+            ) FILTER (WHERE r.chave IS NOT NULL) AS reqs,
+            CASE
+                WHEN na.valor_posterior IS NOT NULL
+                THEN COALESCE(SUM(r.valor_requisicao), 0) - na.valor_posterior
+                ELSE NULL
+            END AS diferenca
+        FROM requisicoes r
+        LEFT JOIN colaboradores c ON c.id = r.servidor_id
+        LEFT JOIN notas_auditoria na ON na.num_nota = r.num_nota
+        WHERE r.num_nota IN (SELECT num_nota FROM notas_filtradas)
     """
 
+    # Mantém o mesmo recorte de acesso na agregação das requisições.
+    if perfil != "admin":
+        sql += " AND r.servidor_id = %s"
+        params.append(user_id)
+
+    sql += """
+        GROUP BY
+            r.num_nota,
+            na.valor_posterior,
+            na.observacoes,
+            na.status
+        ORDER BY r.num_nota
+        LIMIT %s OFFSET %s
+    """
     params.extend([per_page, offset])
 
     cur.execute(sql, params)
     notas = cur.fetchall()
 
+    # ============================================================
+    # CARREGA RESPOSTAS JÁ VINCULADAS NO POSTGRESQL
+    # O vínculo usa num_nota + drive_file_id; não usa o nome do PDF.
+    # ============================================================
+    num_notas_pagina = [str(n["num_nota"]) for n in notas]
+    respostas_por_nota = {}
+
+    if num_notas_pagina:
+        cur.execute("""
+            SELECT
+                num_nota,
+                drive_file_id,
+                nome_arquivo,
+                web_view_link,
+                criado_em
+            FROM notas_auditoria_respostas
+            WHERE num_nota = ANY(%s)
+            ORDER BY criado_em DESC, id DESC
+        """, (num_notas_pagina,))
+
+        for resposta in cur.fetchall():
+            chave_na = str(resposta["num_nota"])
+            resposta["link"] = resposta.get("web_view_link") or (
+                "https://drive.google.com/file/d/"
+                f"{resposta['drive_file_id']}/view"
+            )
+            respostas_por_nota.setdefault(chave_na, []).append(resposta)
+
+    # PDFs da nota de auditoria, armazenados separadamente das respostas.
+    notas_pdf_por_nota = {}
+    if num_notas_pagina:
+        cur.execute("""
+            SELECT
+                num_nota,
+                drive_file_id,
+                nome_arquivo,
+                web_view_link,
+                criado_em
+            FROM notas_auditoria_notas
+            WHERE num_nota = ANY(%s)
+            ORDER BY criado_em DESC, id DESC
+        """, (num_notas_pagina,))
+
+        for arquivo_nota in cur.fetchall():
+            chave_na = str(arquivo_nota["num_nota"])
+            arquivo_nota["link"] = arquivo_nota.get("web_view_link") or (
+                "https://drive.google.com/file/d/"
+                f"{arquivo_nota['drive_file_id']}/view"
+            )
+            notas_pdf_por_nota.setdefault(chave_na, []).append(arquivo_nota)
+
+    # ============================================================
+    # CARREGA TODAS AS REQUISIÇÕES DE CADA N.A. DA PÁGINA
+    # para montar a coluna Reqs e localizar seus PDFs de checklist.
+    # ============================================================
+    requisicoes_por_nota = {}
+
+    if num_notas_pagina:
+        sql_reqs = """
+            SELECT
+                r.num_nota::text AS num_nota,
+                r.chave::text AS chave,
+                r.secretaria
+            FROM requisicoes r
+            WHERE r.num_nota::text = ANY(%s)
+        """
+        params_reqs = [num_notas_pagina]
+
+        if perfil != "admin":
+            sql_reqs += " AND r.servidor_id = %s"
+            params_reqs.append(user_id)
+
+        sql_reqs += " ORDER BY r.num_nota, r.chave"
+
+        cur.execute(sql_reqs, params_reqs)
+
+        for req in cur.fetchall():
+            requisicoes_por_nota.setdefault(str(req["num_nota"]), []).append(req)
+
     con.close()
 
-    # =========================
+    # Aplica os PDFs de resposta e checklist em cada registro da tabela.
+    for n in notas:
+        chave_na = str(n["num_nota"])
+        n["respostas"] = respostas_por_nota.get(chave_na, [])
+        n["notas_pdf"] = notas_pdf_por_nota.get(chave_na, [])
+        n["reqs_lista"] = requisicoes_por_nota.get(chave_na, [])
+        n["pdf_checklist"] = []
+
+    # Usa as funções e o cache de PDFs de checklist que já existem no app.py.
+    try:
+        indice_pdfs_checklist, consulta_pdfs_ok = carregar_pdfs_checklist_drive()
+
+        for n in notas:
+            pdfs_na = {}
+
+            for req in n.get("reqs_lista", []):
+                for pdf in localizar_pdf_requisicao(req, indice_pdfs_checklist):
+                    # Evita repetir o mesmo arquivo se estiver ligado a mais de uma chave.
+                    pdfs_na[pdf.get("id") or pdf.get("link")] = pdf
+
+            n["pdf_checklist"] = sorted(
+                pdfs_na.values(),
+                key=lambda item: item.get("modificado", ""),
+                reverse=True
+            )
+            n["pdf_checklist_consulta_ok"] = consulta_pdfs_ok
+
+    except Exception as erro:
+        print("ERRO AO ASSOCIAR PDFS DE CHECKLIST ÀS N.A.", type(erro).__name__, str(erro))
+        for n in notas:
+            n["pdf_checklist_consulta_ok"] = False
+
+    # ============================================================
     # HTML
-    # =========================
+    # ============================================================
     html = """
-    <style>
-
-.table-wrap{
-    width:100%;
-    overflow-x:auto;
-    margin-top:10px;
-    border-radius:16px;
-}
-
-.audit-table{
-    width:100%;
-    table-layout:auto;
-    border-collapse:separate;
-    border-spacing:0;
-    background:#fff;
-    border-radius:16px;
-    overflow:hidden;
-    box-shadow:0 6px 18px rgba(0,0,0,.08);
-}
-
-.audit-table th{
-    background:linear-gradient(
-        90deg,
-        #2563eb,
-        #3b82f6
-    );
-    color:white;
-    padding:12px;
-    text-align:left;
-    font-weight:600;
-    font-size:14px;
-    white-space:nowrap;
-    position:sticky;
-    top:0;
-    z-index:1;
-}
-
-.audit-table td{
-    padding:10px;
-    border-bottom:1px solid #e5e7eb;
-    vertical-align:top;
-    background:white;
-}
-
-.audit-table tr:nth-child(even) td{
-    background:#fafafa;
-}
-
-.audit-table tr:hover td{
-    background:#eff6ff;
-}
-
-.audit-input{
-    width:100%;
-    min-width:140px;
-    padding:9px 12px;
-    border:1px solid #d1d5db;
-    border-radius:8px;
-    box-sizing:border-box;
-    transition:.2s;
-}
-
-.audit-select{
-    width:100%;
-    min-width:140px;
-    padding:9px 12px;
-    border:1px solid #d1d5db;
-    border-radius:8px;
-    background:white;
-    box-sizing:border-box;
-    transition:.2s;
-}
-
-.audit-textarea{
-    width:100%;
-    min-width:500px;
-    min-height:90px;
-    resize:vertical;
-    padding:10px 12px;
-    border:1px solid #d1d5db;
-    border-radius:8px;
-    box-sizing:border-box;
-    font-family:inherit;
-    transition:.2s;
-}
-
-.audit-input:focus,
-.audit-select:focus,
-.audit-textarea:focus{
-    outline:none;
-    border-color:#3b82f6;
-    box-shadow:0 0 0 3px rgba(59,130,246,.15);
-}
-
-.btn-save{
-    background:linear-gradient(
-        135deg,
-        #16a34a,
-        #22c55e
-    );
-    color:white;
-    border:none;
-    border-radius:10px;
-    padding:10px 16px;
-    cursor:pointer;
-    font-weight:600;
-    transition:.2s;
-    box-shadow:0 2px 8px rgba(0,0,0,.12);
-}
-
-.btn-save:hover{
-    transform:translateY(-1px);
-    box-shadow:0 6px 16px rgba(0,0,0,.15);
-}
-
-.badge-monitorada{
-    background:#dcfce7;
-    color:#166534;
-    padding:5px 12px;
-    border-radius:999px;
-    font-weight:600;
-}
-
-.busca-auditoria{
-    display:flex;
-    gap:10px;
-    align-items:center;
-    flex-wrap:wrap;
-    margin-bottom:15px;
-}
-
-.busca-auditoria input{
-    width:350px;
-    max-width:100%;
-    padding:10px 14px;
-    border:1px solid #d1d5db;
-    border-radius:10px;
-}
-
-.busca-auditoria select{
-    padding:10px;
-    border:1px solid #d1d5db;
-    border-radius:10px;
-}
-
-.btn-exportar{
-    display:inline-block;
-    margin-bottom:15px;
-    padding:10px 16px;
-    border-radius:10px;
-    text-decoration:none;
-    font-weight:600;
-    color:white;
-    background:linear-gradient(
-        135deg,
-        #059669,
-        #10b981
-    );
-    box-shadow:0 4px 12px rgba(0,0,0,.10);
-}
-
-.btn-exportar:hover{
-    opacity:.92;
-}
-
+<style>
+.table-wrap{width:100%;overflow-x:auto;margin-top:10px;border-radius:16px;}
+.audit-table{width:100%;min-width:1650px;table-layout:auto;border-collapse:separate;border-spacing:0;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.08);}
+.audit-table th{background:linear-gradient(90deg,#2563eb,#3b82f6);color:white;padding:12px;text-align:left;font-weight:600;font-size:14px;white-space:nowrap;position:sticky;top:0;z-index:1;}
+.audit-table td{padding:10px;border-bottom:1px solid #e5e7eb;vertical-align:top;background:white;}
+.audit-table tr:nth-child(even) td{background:#fafafa;}
+.audit-table tr:hover td{background:#eff6ff;}
+.audit-input,.audit-select{width:100%;min-width:140px;padding:9px 12px;border:1px solid #d1d5db;border-radius:8px;box-sizing:border-box;transition:.2s;}
+.audit-select{background:white;}
+.audit-textarea{width:100%;min-width:360px;min-height:90px;resize:vertical;padding:10px 12px;border:1px solid #d1d5db;border-radius:8px;box-sizing:border-box;font-family:inherit;transition:.2s;}
+.audit-input:focus,.audit-select:focus,.audit-textarea:focus{outline:none;border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.15);}
+.btn-save,.btn-upload{display:inline-block;border:0;border-radius:9px;padding:9px 13px;cursor:pointer;font-weight:600;text-decoration:none;white-space:nowrap;}
+.btn-save{background:linear-gradient(135deg,#16a34a,#22c55e);color:white;box-shadow:0 2px 8px rgba(0,0,0,.12);}
+.btn-upload{background:#e0f2fe;color:#075985;margin-top:6px;}
+.btn-save:hover,.btn-upload:hover{filter:brightness(.96);}
+.busca-auditoria{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:15px;}
+.busca-auditoria input{width:380px;max-width:100%;padding:10px 14px;border:1px solid #d1d5db;border-radius:10px;}
+.busca-auditoria select{padding:10px;border:1px solid #d1d5db;border-radius:10px;}
+.btn-exportar{display:inline-block;margin-bottom:15px;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:600;color:white;background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 4px 12px rgba(0,0,0,.10);}
+.reqs-cell{white-space:pre-line;min-width:170px;max-width:260px;line-height:1.6;font-size:13px;}
+.pdf-lista{min-width:150px;max-width:250px;}
+.pdf-lista summary{cursor:pointer;color:#b91c1c;font-weight:700;white-space:nowrap;}
+.pdf-lista a{display:block;margin:7px 0;color:#1d4ed8;text-decoration:none;overflow-wrap:anywhere;font-size:13px;}
+.pdf-lista a:hover{text-decoration:underline;}
+.upload-cell{min-width:205px;max-width:245px;}
+.upload-cell input[type=file]{display:block;width:205px;max-width:205px;font-size:12px;margin-bottom:5px;}
+.upload-bloco{margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid #e5e7eb;}
+.upload-bloco:last-child{margin-bottom:0;padding-bottom:0;border-bottom:0;}
+.alerta-upload{padding:11px 14px;border-radius:9px;margin:10px 0 15px;font-weight:600;}
+.alerta-ok{background:#dcfce7;color:#166534;}
+.alerta-erro{background:#fee2e2;color:#991b1b;}
+.alerta-info{background:#dbeafe;color:#1e40af;}
 </style>
-    <h2>Notas de Auditoria</h2>
 
-    <a href="/exportar-notas-auditoria" class="btn-exportar">
-    Exportar Notas Auditoria
-    </a>
+<h2>Notas de Auditoria</h2>
 
-    <br><br>
+<a href="/exportar-notas-auditoria" class="btn-exportar">Exportar Notas Auditoria</a>
 
-    <form method="get" class="busca-auditoria">
-        <input type="text" name="busca"
-        placeholder="Buscar por nota ou colaborador"
-        value="{{request.args.get('busca','')}}">
-        
-        Exibir:
-        <select name="per_page" onchange="this.form.submit()">
-            {% for opt in [10,25,50,100] %}
-            <option value="{{opt}}" {% if opt==per_page %}selected{% endif %}>
-                {{opt}}
-            </option>
-            {% endfor %}
-        </select>
+{% for campo, rotulo in [('upload_nota', 'nota'), ('upload_resposta', 'resposta')] %}
+    {% if request.args.get(campo) == 'ok' %}
+    <div class="alerta-upload alerta-ok">PDF da {{rotulo}} enviado e vinculado à N.A. com sucesso.</div>
+    {% elif request.args.get(campo) == 'sem_arquivo' %}
+    <div class="alerta-upload alerta-erro">Selecione o PDF da {{rotulo}} antes de enviar.</div>
+    {% elif request.args.get(campo) == 'nao_pdf' %}
+    <div class="alerta-upload alerta-erro">O arquivo selecionado para a {{rotulo}} não é um PDF válido.</div>
+    {% elif request.args.get(campo) == 'grande' %}
+    <div class="alerta-upload alerta-erro">O PDF da {{rotulo}} ultrapassa o limite de 25 MB.</div>
+    {% elif request.args.get(campo) == 'erro' %}
+    <div class="alerta-upload alerta-erro">Não foi possível enviar o PDF da {{rotulo}}. Confira o OAuth e a permissão da pasta do Drive.</div>
+    {% endif %}
+{% endfor %}
+{% if request.args.get('salvo') == 'ok' %}
+<div class="alerta-upload alerta-ok">Dados da nota salvos com sucesso.</div>
+{% endif %}
 
-        <button class="btn">Pesquisar</button>
-    </form>
+<form method="get" class="busca-auditoria">
+    <input type="text" name="busca"
+           placeholder="Buscar por N.A., requisição ou colaborador"
+           value="{{request.args.get('busca','')}}">
+    Exibir:
+    <select name="per_page" onchange="this.form.submit()">
+        {% for opt in [10,25,50,100] %}
+        <option value="{{opt}}" {% if opt==per_page %}selected{% endif %}>{{opt}}</option>
+        {% endfor %}
+    </select>
+    <button class="btn">Pesquisar</button>
+</form>
 
-    <br>
+<div class="table-wrap">
+<table class="audit-table">
+<thead>
+<tr>
+    <th>N.A.</th>
+    <th>Reqs</th>
+    <th>Responsável</th>
+    <th>Qtd Requisições</th>
+    <th>Valor Nota</th>
+    <th>Valor Posterior</th>
+    <th>Diferença</th>
+    <th>Status</th>
+    <th style="min-width:360px;">Observações</th>
+    <th>Nota</th>
+    <th>Resposta</th>
+    <th>PDF Checklist</th>
+    <th>Salvar</th>
+</tr>
+</thead>
+<tbody>
+{% for n in notas %}
+<tr>
+    <td>
+        <strong>{{n.num_nota}}</strong>
+        <form id="form-save-{{loop.index}}" method="post"></form>
+        <form id="form-upload-nota-{{loop.index}}" method="post" enctype="multipart/form-data"></form>
+        <form id="form-upload-resposta-{{loop.index}}" method="post" enctype="multipart/form-data"></form>
+        <input form="form-save-{{loop.index}}" type="hidden" name="acao" value="salvar">
+        <input form="form-save-{{loop.index}}" type="hidden" name="num_nota" value="{{n.num_nota}}">
+        <input form="form-save-{{loop.index}}" type="hidden" name="return_to" value="{{return_to}}">
+        <input form="form-upload-nota-{{loop.index}}" type="hidden" name="acao" value="upload_nota">
+        <input form="form-upload-nota-{{loop.index}}" type="hidden" name="num_nota" value="{{n.num_nota}}">
+        <input form="form-upload-nota-{{loop.index}}" type="hidden" name="return_to" value="{{return_to}}">
+        <input form="form-upload-resposta-{{loop.index}}" type="hidden" name="acao" value="upload_resposta">
+        <input form="form-upload-resposta-{{loop.index}}" type="hidden" name="num_nota" value="{{n.num_nota}}">
+        <input form="form-upload-resposta-{{loop.index}}" type="hidden" name="return_to" value="{{return_to}}">
+    </td>
 
-    <div class="table-wrap">
-    <table class="audit-table">
+    <td class="reqs-cell">{{n.reqs or ''}}</td>
+    <td>{{n.responsavel or ''}}</td>
+    <td>{{n.qtd_requisicoes}}</td>
+    <td>{{fmt_br(n.valor_nota)}}</td>
 
-    <tr>
-        <th>Nota</th>
-        <th>Responsável</th>
-        <th>Qtd Requisições</th>
-        <th>Valor Nota</th>
-        <th>Valor Posterior</th>
-        <th>Diferença</th>
-        <th>Status</th>
-        <th style="min-width:400px;">
-            Observações
-        </th>
-        <th>Ação</th>
-        <th>Salvar</th>
-    </tr>
+    <td>
+        <input form="form-save-{{loop.index}}" class="audit-input" name="valor_posterior"
+               value="{{fmt_br(n.valor_posterior) if n.valor_posterior else ''}}">
+    </td>
 
-    {% for n in notas %}
+    <td>{% if n.diferenca is not none %}{{fmt_br(n.diferenca)}}{% endif %}</td>
 
-    <form method="post">
-
-    <tr>
-
-        <td>
-        {{n.num_nota}}
-        <input type="hidden" name="num_nota" value="{{n.num_nota}}">
-        </td>
-
-        <td>{{n.responsavel}}</td>
-
-        <td>{{n.qtd_requisicoes}}</td>
-
-        <td>{{fmt_br(n.valor_nota)}}</td>
-
-        <td>
-        <input
-            class="audit-input"
-            name="valor_posterior"
-            value="{{fmt_br(n.valor_posterior) if n.valor_posterior else ''}}">
-        </td>
-        <td>
-            {% if n.diferenca is not none %}
-                {{fmt_br(n.diferenca)}}
-            {% endif %}
-        </td>
-        <td>
-        <select name="status" class="audit-select">
+    <td>
+        <select form="form-save-{{loop.index}}" name="status" class="audit-select">
             <option value=""></option>
-            <option value="MONITORADA"
-            {% if n.status=="MONITORADA" %}selected{% endif %}>
-            Monitorada
-            </option>
+            <option value="MONITORADA" {% if n.status=="MONITORADA" %}selected{% endif %}>Monitorada</option>
         </select>
-        </td>
+    </td>
 
-        <td style="min-width:400px;">
-            <textarea
-                name="observacoes"
-                class="audit-textarea"
-            >{{n.observacoes or ''}}</textarea>
-        </td>
+    <td>
+        <textarea form="form-save-{{loop.index}}" name="observacoes" class="audit-textarea">{{n.observacoes or ''}}</textarea>
+    </td>
 
-        <td>
-        <a href="/notas-auditoria/{{n.num_nota}}">
-        Ver nota
-        </a>
-        </td>
-
-        <td style="text-align:center;">
-            <button class="btn-save">
-                💾 Salvar
-            </button>
-        </td>
-
-    </tr>
-
-    </form>
-
-    {% endfor %}
-
-    </table>
-    </div>
-
-    <div style="margin-top:10px;">
-        {% if page > 1 %}
-            <a href="?page={{page-1}}&per_page={{per_page}}&busca={{request.args.get('busca','')}}">Anterior</a>
+    <td class="upload-cell">
+        <div class="upload-bloco">
+            <input form="form-upload-nota-{{loop.index}}" type="file" name="arquivo_nota"
+                   accept="application/pdf,.pdf" required>
+            <button form="form-upload-nota-{{loop.index}}" type="submit" class="btn-upload">⬆ Subir Nota</button>
+        </div>
+        {% if n.notas_pdf %}
+        <details class="pdf-lista">
+            <summary>📄 {{n.notas_pdf|length}} PDF(s) da nota</summary>
+            {% for arq in n.notas_pdf %}
+            <a href="{{arq.link}}" target="_blank" rel="noopener">📕 {{arq.nome_arquivo}}</a>
+            {% endfor %}
+        </details>
+        {% else %}
+        <span style="color:#9ca3af;">Nenhum PDF cadastrado</span>
         {% endif %}
+    </td>
 
-        Página {{page}}
-
-        {% if page * per_page < total %}
-            <a href="?page={{page+1}}&per_page={{per_page}}&busca={{request.args.get('busca','')}}">Próxima</a>
+    <td class="upload-cell">
+        <div class="upload-bloco">
+            <input form="form-upload-resposta-{{loop.index}}" type="file" name="arquivo_resposta"
+                   accept="application/pdf,.pdf" required>
+            <button form="form-upload-resposta-{{loop.index}}" type="submit" class="btn-upload">⬆ Subir Resposta</button>
+        </div>
+        {% if n.respostas %}
+        <details class="pdf-lista">
+            <summary>📄 {{n.respostas|length}} PDF(s) de resposta</summary>
+            {% for arq in n.respostas %}
+            <a href="{{arq.link}}" target="_blank" rel="noopener">📕 {{arq.nome_arquivo}}</a>
+            {% endfor %}
+        </details>
+        {% else %}
+        <span style="color:#9ca3af;">Nenhum PDF cadastrado</span>
         {% endif %}
-    </div>
-    """
+    </td>
+
+    <td>
+        {% if n.pdf_checklist %}
+        <details class="pdf-lista">
+            <summary>📑 {{n.pdf_checklist|length}} PDF(s)</summary>
+            {% for pdf in n.pdf_checklist %}
+            <a href="{{pdf.link}}" target="_blank" rel="noopener">📕 {{pdf.nome}}</a>
+            {% endfor %}
+        </details>
+        {% else %}
+        <span style="color:#9ca3af;" title="Nenhum PDF de checklist localizado para as requisições desta N.A.">—</span>
+        {% endif %}
+    </td>
+
+    <td style="text-align:center;">
+        <button form="form-save-{{loop.index}}" type="submit" class="btn-save">💾 Salvar</button>
+    </td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+
+<div style="margin-top:14px;display:flex;gap:14px;align-items:center;">
+    {% if page > 1 %}
+        <a href="?page={{page-1}}&per_page={{per_page}}&busca={{busca|urlencode}}">Anterior</a>
+    {% endif %}
+    Página {{page}} de {{total_paginas}}
+    {% if page * per_page < total %}
+        <a href="?page={{page+1}}&per_page={{per_page}}&busca={{busca|urlencode}}">Próxima</a>
+    {% endif %}
+</div>
+"""
+
+    total_paginas = max(1, (total + per_page - 1) // per_page)
 
     return render_template_string(
         BASE.replace("{% block content %}{% endblock %}", html),
         notas=notas,
         fmt_br=fmt_br,
-        user=session['user'],
-        perfil=session['perfil'],
+        user=session["user"],
+        perfil=perfil,
         request=request,
         page=page,
         per_page=per_page,
-        total=total
-    )
-    
-@app.route("/notas-auditoria/<path:num_nota>")
-def ver_nota(num_nota):
-
-    if "user" not in session:
-        return redirect("/")
-
-    conn = get_db()
-    cur = conn.cursor()
-
-    if session["perfil"] == "admin":
-
-        cur.execute("""
-        SELECT
-            r.chave,
-            r.secretaria,
-            r.tipo,
-            r.criterio,
-            r.edital,
-            r.contrato,
-            r.nome_fornecedor,
-            r.valor_requisicao,
-            c.nome AS colaborador
-        FROM requisicoes r
-        LEFT JOIN colaboradores c
-            ON c.id = r.servidor_id
-        WHERE r.num_nota = %s
-        ORDER BY r.chave
-        """,(num_nota,))
-
-    else:
-
-        cur.execute("""
-        SELECT
-            r.chave,
-            r.secretaria,
-            r.tipo,
-            r.criterio,
-            r.edital,
-            r.contrato,
-            r.nome_fornecedor,
-            r.valor_requisicao,
-            c.nome AS colaborador
-        FROM requisicoes r
-        LEFT JOIN colaboradores c
-            ON c.id = r.servidor_id
-        WHERE r.num_nota = %s
-        AND r.servidor_id = %s
-        ORDER BY r.chave
-        """,(num_nota, session["user_id"]))
-
-    reqs = cur.fetchall()
-    conn.close()
-
-    html = """
-
-    <div class="container mt-4">
-
-    <h3>Nota {{num_nota}}</h3>
-
-    <table class="table table-bordered table-sm">
-
-    <thead class="table-light">
-    <tr>
-        <th>Requisição</th>
-        <th>Secretaria</th>
-        <th>Tipo</th>
-        <th>Critério</th>
-        <th>Edital</th>
-        <th>Contrato</th>
-        <th>Fornecedor</th>
-        <th>Responsável</th>
-        <th style="text-align:right">Valor</th>
-    </tr>
-    </thead>
-
-    <tbody>
-
-    {% for r in reqs %}
-
-    <tr>
-        <td>{{r.chave}}</td>
-        <td>{{r.secretaria}}</td>
-        <td>{{r.tipo}}</td>
-        <td>{{r.criterio}}</td>
-         <td>{{r.edital or ''}}</td>
-         <td>{{r.contrato or ''}}</td>
-          <td>{{r.nome_fornecedor or ''}}</td>
-        <td>{{r.colaborador}}</td>
-        <td style="text-align:right">
-            {{fmt_br(r.valor_requisicao)}}
-        </td>
-    </tr>
-
-    {% endfor %}
-
-    </tbody>
-    </table>
-
-    <a href="/notas-auditoria" class="btn btn-secondary">
-    Voltar
-    </a>
-
-    </div>
-    """
-
-    return render_template_string(
-        BASE.replace("{% block content %}{% endblock %}", html),
-        reqs=reqs,
-        num_nota=num_nota,
-        fmt_br=fmt_br
+        total=total,
+        total_paginas=total_paginas,
+        busca=busca,
+        return_to=return_to_padrao
     )
 
 @app.route("/exportar-notas-auditoria")
